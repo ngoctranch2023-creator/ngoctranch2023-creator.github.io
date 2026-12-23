@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phòng thi Hóa học 🎄</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#eaf3ff;--card:#fff;--ink:#14315c;--blue:#1d63d8;--line:#bcd6fa}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b1a33;--card:#132747;--ink:#e6f0ff;--blue:#5c9bff;--line:#2b4772}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 'Source Serif 4',Georgia,serif}
+main{max-width:760px;margin:auto;padding:16px 14px 80px}
+h1{text-align:center;color:var(--blue)}
+.c{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;overflow-x:auto}
+input,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;box-sizing:border-box}
+input[type=radio]{width:auto;margin-right:8px;accent-color:var(--blue)}
+button{font:600 1rem 'Source Serif 4',serif;background:var(--blue);color:#fff;border:0;border-radius:99px;padding:10px 22px;margin:6px 4px 0 0;cursor:pointer}
+label{display:block;margin:7px 0}img{max-width:100%;vertical-align:middle}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--line);padding:4px 8px;text-align:left}
+#time{position:sticky;top:0;background:var(--blue);color:#fff;text-align:center;border-radius:0 0 16px 16px;font-weight:700;padding:6px;z-index:2}
+.bar{background:var(--blue);height:14px;border-radius:8px}
+.snow{position:fixed;top:-20px;pointer-events:none;color:#8fc0ff;animation:f linear infinite;z-index:9}
+@keyframes f{to{transform:translate(30px,105vh) rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.snow{display:none}}
+</style></head><body>
+<main><h1>🎄 Phòng thi Hóa học ❄️</h1><div id="time" hidden></div><div id="app" class="c"></div></main>
+<script>
+const API='DAN_LINK_WEB_APP_VAO_DAY', CLIENT_ID='DAN_CLIENT_ID_VAO_DAY.apps.googleusercontent.com';
+const DE=new URLSearchParams(location.search).get('de');
+let sid, timer;
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const vn=n=>String(n).replace('.',',');
+for(let i=0;i<30;i++){const s=document.createElement('span');s.className='snow';s.textContent='❄';s.style.cssText=`left:${Math.random()*97}%;font-size:${8+Math.random()*12}px;animation-duration:${8+Math.random()*10}s;animation-delay:-${Math.random()*15}s`;document.body.append(s)}
+
+async function api(action,data={}){
+  const r=await(await fetch(API,{method:'POST',body:JSON.stringify({action,sid,id:DE,...data})})).json();
+  if(r.error){alert(r.error);throw Error(r.error)}
+  return r;
+}
+app.innerHTML='<p>Đăng nhập bằng tài khoản Google của em để tiếp tục 🎁</p><div id="g"></div>';
+onload=()=>{google.accounts.id.initialize({client_id:CLIENT_ID,callback:async x=>{
+  const u=await api('login',{token:x.credential});sid=u.sid;
+  if(DE) student(u.email); else if(u.admin) teacher(); else app.textContent='Em hãy mở đúng link bài kiểm tra thầy cô gửi.';
+}});google.accounts.id.renderButton($('#g'),{theme:'outline',size:'large'})};
+
+/* HỌC SINH */
+async function student(email){
+  const r=await api('check');
+  if(r.done) return finish();
+  if(r.qs) return quiz(r,email);
+  app.innerHTML=`<h2>${esc(r.title)}</h2><p>Thời gian: ${r.minutes} phút. Mỗi tài khoản chỉ làm một lần.</p>
+  <label>Họ tên<input id="name"></label><label>Lớp<input id="cls"></label><label>Số thứ tự<input id="stt" inputmode="numeric"></label><label>Email<input value="${esc(email)}" disabled></label>
+  <button id="go">Bắt đầu làm bài</button>`;
+  $('#go').onclick=async()=>{
+    const d={name:$('#name').value.trim(),cls:$('#cls').value.trim(),stt:$('#stt').value.trim()};
+    if(!d.name||!d.cls||!d.stt) return alert('Em điền đủ thông tin nhé.');
+    $('#go').disabled=true;quiz(await api('start',d),email);
+  };
+}
+function finish(late){clearInterval(timer);$('#time').hidden=true;app.innerHTML=`<h2>Đã nộp bài 🎅</h2><p>Điểm sẽ được gửi về email của em${late?' (bài được ghi nhận nộp trễ)':''}. Nhớ kiểm tra cả mục Spam nhé!</p>`}
+function quiz(r,email){
+  const key='bai-'+DE+email;let ans={};try{ans=JSON.parse(localStorage.getItem(key))||{}}catch(e){}
+  const titles=['Phần I. Chọn một phương án','Phần II. Đúng hay sai','Phần III. Trả lời ngắn (dùng dấu phẩy cho số thập phân, ví dụ 2,5)'];
+  let part=0,num=0;
+  app.innerHTML=r.qs.map(q=>{
+    let h='';if(q.part!==part){part=q.part;num=0;h=`<h2>${titles[part-1]}</h2>`}
+    h+=`<div><p><b>Câu ${++num}.</b> ${q.q}</p>`;
+    const radio=(name,v,label)=>`<input type="radio" name="${name}" value="${v}">${label}`;
+    if(q.part===1) h+=q.opts.map(([k,t],i)=>`<label>${radio('q'+q.n,k,'ABCD'[i]+'. '+t)}</label>`).join('');
+    if(q.part===2) h+=q.opts.map(([k,t])=>`<div>${'abcd'[k]}) ${t}<br><label style="display:inline">${radio(`q${q.n}_${k}`,1,'Đúng')}</label> &nbsp; <label style="display:inline">${radio(`q${q.n}_${k}`,0,'Sai')}</label></div>`).join('');
+    if(q.part===3) h+=`<input name="q${q.n}" inputmode="decimal" placeholder="Đáp án">`;
+    return h+'</div><hr>';
+  }).join('')+'<button id="send">Nộp bài</button>';
+  app.querySelectorAll('input').forEach(e=>{
+    if(e.type==='radio') e.checked=ans[e.name]===e.value; else e.value=ans[e.name]||'';
+    e.oninput=()=>{if(e.type!=='radio')e.value=e.value.replace('.',',');ans[e.name]=e.value;try{localStorage.setItem(key,JSON.stringify(ans))}catch(x){}};
+  });
+  let sent=false;
+  const send=async()=>{
+    if(sent)return;sent=true;const out={};
+    r.qs.forEach(q=>{const k='q'+q.n;
+      if(q.part===1) out[q.n]=ans[k]===undefined?null:+ans[k];
+      else if(q.part===2) out[q.n]=[0,1,2,3].map(j=>ans[k+'_'+j]===undefined?null:ans[k+'_'+j]==='1');
+      else out[q.n]=ans[k]||''});
+    try{finish((await api('submit',{answers:out})).late)}catch(e){sent=false;alert('Chưa nộp được, hãy bấm Nộp bài lại.')}
+  };
+  $('#send').onclick=()=>confirm('Em chắc chắn muốn nộp bài?')&&send();
+  const end=Date.now()+r.left*1000,box=$('#time');box.hidden=false;
+  const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));box.textContent=`⏰ ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(!s){clearInterval(timer);send()}};
+  timer=setInterval(tick,1000);tick();
+}
+
+/* ĐỌC FILE WORD: đáp án là nhãn A/B/C/D, a/b/c/d được gạch chân hoặc tô đỏ */
+async function parseDocx(file){
+  const z=await JSZip.loadAsync(file), xml=async p=>new DOMParser().parseFromString(await z.file(p).async('string'),'text/xml');
+  const doc=await xml('word/document.xml'), rel={};
+  for(const r of (await xml('word/_rels/document.xml.rels')).getElementsByTagName('Relationship')) rel[r.getAttribute('Id')]=r.getAttribute('Target');
+  const paras=[];
+  for(const p of doc.getElementsByTagName('w:p')){
+    const cs=[];
+    for(const run of p.getElementsByTagName('w:r')){
+      const get=t=>run.getElementsByTagName(t)[0], val=t=>get(t)?.getAttribute('w:val');
+      const u=get('w:u')&&val('w:u')!=='none', red=/^(FF0000|C00000|EE0000)$/i.test(val('w:color')||'');
+      const f={mark:u||red,v:val('w:vertAlign')};
+      for(const n of run.children){
+        if(n.tagName==='w:t') for(const c of n.textContent) cs.push({c,h:esc(c),...f});
+        if(n.tagName==='w:tab'||n.tagName==='w:br') cs.push({c:' ',h:' '});
+        if(n.tagName==='w:sym') cs.push({c:'→',h:'→'});
+        const blip=n.getElementsByTagName('a:blip')[0];
+        if(blip){const path='word/'+rel[blip.getAttribute('r:embed')],ext=path.split('.').pop();
+          cs.push({c:'￼',h:`<img src="data:image/${ext};base64,${await z.file(path).async('base64')}">`})}
+      }
+    }
+    if(cs.length) paras.push(cs);
+  }
+  const html=a=>a.map(x=>x.v==='subscript'?`<sub>${x.h}</sub>`:x.v==='superscript'?`<sup>${x.h}</sup>`:x.h).join('').replace(/<\/(sub|sup)><\1>/g,'').trim();
+  const qs=[];let part=0,q,m;
+  for(const cs of paras){
+    const s=cs.map(x=>x.c).join(''), t=s.trim();
+    if(m=t.match(/^PHẦN\s+(III|II|I|[123])/i)){part={I:1,II:2,III:3}[m[1].toUpperCase()]||+m[1];q=null;continue}
+    if(!part)continue;
+    if(m=s.match(/^\s*Câu\s*\d+\s*[.:]?/i)){q={part,q:html(cs.slice(m[0].length)),opts:[],marks:[],key:null};qs.push(q);continue}
+    if(!q)continue;
+    if(part===3&&(m=t.match(/^(Đáp án|ĐA)\s*[:.]?\s*(.+)$/i))){q.key=m[2].trim();continue}
+    const marks=part<3?[...s.matchAll(part===1?/(^|\s)([A-D])\./g:/(^|\s)([a-d])\)/g)]:[];
+    if(marks.length) marks.forEach((o,i)=>{const at=o.index+o[1].length;q.opts.push(html(cs.slice(at+2,marks[i+1]?.index??cs.length)));q.marks.push(!!cs[at].mark)});
+    else q.q+='<br>'+html(cs);
+  }
+  const bad=[];
+  qs.forEach((q,i)=>{
+    if(q.part===1){q.key=q.marks.indexOf(true);if(q.opts.length!==4||q.marks.filter(Boolean).length!==1)bad.push(i+1)}
+    if(q.part===2){q.key=q.marks;if(q.opts.length!==4)bad.push(i+1)}
+    if(q.part===3&&!q.key)bad.push(i+1);
+    delete q.marks;
+  });
+  return {qs,bad};
+}
+const keyText=q=>q.part===1?'ABCD'[q.key]:q.part===2?q.key.map(k=>k?'Đ':'S').join(' '):q.key;
+const given=(q,a)=>a==null||a===''?'—':q.part===1?'ABCD'[a]:q.part===2?a.map(k=>k==null?'—':k?'Đ':'S').join(' '):a;
+
+/* GIÁO VIÊN */
+async function teacher(){
+  const {exams}=await api('list');
+  app.innerHTML=`<h2>Tạo đề mới</h2><label>Tên đề<input id="title"></label><label>Thời gian (phút)<input id="min" type="number" value="50"></label>
+  <label>Email được thi (dán danh sách lớp, để trống nếu ai cũng được)<textarea id="allow"></textarea></label>
+  <label>File Word<input id="file" type="file" accept=".docx"></label><div id="pre"></div>
+  <h2>Các đề đã tạo</h2>${exams.map(e=>`<button data-id="${esc(e.id)}">${esc(e.title)}</button>`).join('')}<div id="res"></div>`;
+  $('#file').onchange=async e=>{
+    const {qs,bad}=await parseDocx(e.target.files[0]), pre=$('#pre');
+    const count=[1,2,3].map(p=>qs.filter(q=>q.part===p).length);
+    pre.innerHTML=`<p>Đọc được: phần I ${count[0]} câu, phần II ${count[1]} câu, phần III ${count[2]} câu.</p>`+(bad.length||!qs.length?`<p>⚠️ Cần sửa file ở câu thứ: ${bad.join(', ')||'không đọc được câu nào'}</p>`:'')+
+    `<details><summary>Xem lại đề và đáp án</summary>${qs.map((q,i)=>`<p><b>${i+1}.</b> ${q.q}<br>${q.opts.map((o,k)=>`${q.part===1?'ABCD'[k]:'abcd'[k]}) ${o}`).join('<br>')}<br><b>Đáp án: ${esc(keyText(q))}</b></p>`).join('')}</details>`+(bad.length||!qs.length?'':'<button id="make">Tạo bài online</button>');
+    if($('#make'))$('#make').onclick=async()=>{$('#make').disabled=true;const {id}=await api('create',{title:$('#title').value||'Bài kiểm tra',minutes:+$('#min').value||50,allowed:$('#allow').value,exam:qs});share(id,pre)};
+  };
+  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>results(b.dataset.id,b.textContent));
+}
+function share(id,el){const u=location.origin+location.pathname+'?de='+id;el.innerHTML=`<p><a href="${u}">${u}</a></p><div id="qr" style="background:#fff;padding:12px;width:220px"></div>`;new QRCode(el.querySelector('#qr'),{text:u,width:220,height:220})}
+async function results(id,title){
+  const {atts,exam}=await api('results',{id}), done=atts.filter(a=>a.submitted), sc=done.map(a=>+a.score), n=sc.length||1;
+  const bins=Array.from({length:10},(_,i)=>sc.filter(s=>Math.min(9,Math.floor(s))===i).length);
+  const rate=exam.map((q,i)=>Math.round(done.reduce((t,a)=>t+a.detail[i].p/(q.part===2?1:.25),0)/n*100));
+  const head=['STT','Họ tên','Lớp','Email','Điểm'], rows=done.map(a=>[a.stt,a.name,a.cls,a.email,a.score]);
+  const res=$('#res');
+  res.innerHTML=`<h2>${esc(title)}</h2><div id="sh"></div><p>Đã nộp ${done.length}/${atts.length}. Trung bình ${vn((sc.reduce((a,b)=>a+b,0)/n).toFixed(2))}, cao nhất ${vn(sc.length?Math.max(...sc):0)}, thấp nhất ${vn(sc.length?Math.min(...sc):0)}, từ 5 điểm trở lên ${Math.round(sc.filter(s=>s>=5).length/n*100)}%.</p>
+  <button id="dl">Tải file Excel</button><h3>Phổ điểm</h3><table>${bins.map((c,i)=>`<tr><td>${i}–${i+1}</td><td>${c}</td><td style="width:70%"><div class="bar" style="width:${c/n*100}%"></div></td></tr>`).join('')}</table>
+  <h3>Mức độ đạt từng câu (theo thứ tự đề gốc)</h3><table>${rate.map((v,i)=>`<tr><td>Câu ${i+1} (phần ${exam[i].part})</td><td>${v}%</td><td style="width:60%"><div class="bar" style="width:${v}%"></div></td></tr>`).join('')}</table>
+  <h3>Bài làm từng học sinh</h3>${done.map(a=>`<details><summary>${esc(a.stt)}. ${esc(a.name)} (${esc(a.cls)}): ${vn(a.score)}</summary><table><tr><th>Câu</th><th>Bài làm</th><th>Đáp án</th><th>Điểm</th></tr>${exam.map((q,i)=>`<tr><td>${i+1}</td><td>${esc(given(q,a.detail[i].a))}</td><td>${esc(keyText(q))}</td><td>${vn(a.detail[i].p)}</td></tr>`).join('')}</table></details>`).join('')}`;
+  share(id,$('#sh'));
+  $('#dl').onclick=()=>{const wb=XLSX.utils.book_new(),add=(name,d)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(d),name);
+    add('Diem',[head,...rows]);
+    add('Bai lam',[[...head,...exam.map((q,i)=>'Câu '+(i+1))],['','Đáp án','','','',...exam.map(keyText)],...done.map((a,j)=>[...rows[j],...exam.map((q,i)=>given(q,a.detail[i].a))])]);
+    add('Theo cau',[['Câu','Phần','% đạt'],...exam.map((q,i)=>[i+1,q.part,rate[i]])]);
+    XLSX.writeFile(wb,'thong-ke-'+id+'.xlsx')};
+}
+</script></body></html>
