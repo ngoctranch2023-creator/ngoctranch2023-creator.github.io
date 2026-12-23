@@ -214,11 +214,14 @@ async function results(id,title){
   const head=['STT','Họ tên','Lớp','Email','Điểm'], rows=done.map(a=>[a.stt,a.name,a.cls,a.email,a.score]);
   const res=$('#res');
   res.innerHTML=`<h2>${esc(title)}</h2><div id="sh"></div><label>Mở đề từ<input id="o2" type="datetime-local" value="${local(open)}"></label><label>Đóng đề lúc<input id="c2" type="datetime-local" value="${local(close)}"></label><label><input type="checkbox" id="r2" ${review?'checked':''}> Cho học sinh xem kết quả bài làm</label><button id="save">Lưu cài đặt</button><p>Đã nộp ${done.length}/${atts.length}. Trung bình ${vn((sc.reduce((a,b)=>a+b,0)/n).toFixed(2))}, cao nhất ${vn(sc.length?Math.max(...sc):0)}, thấp nhất ${vn(sc.length?Math.min(...sc):0)}, từ 5 điểm trở lên ${Math.round(sc.filter(s=>s>=5).length/n*100)}%.</p>
-  <button id="dl">Tải file Excel</button><h3>Phổ điểm</h3><table>${bins.map((c,i)=>`<tr><td>${i}–${i+1}</td><td>${c}</td><td style="width:70%"><div class="bar" style="width:${c/n*100}%"></div></td></tr>`).join('')}</table>
+  <button id="dl">Tải file Excel</button><button id="del" style="background:#c0392b">🗑 Xóa đề này</button><h3>Phổ điểm</h3><table>${bins.map((c,i)=>`<tr><td>${i}–${i+1}</td><td>${c}</td><td style="width:70%"><div class="bar" style="width:${c/n*100}%"></div></td></tr>`).join('')}</table>
   <h3>Mức độ đạt từng câu (theo thứ tự đề gốc)</h3><table>${rate.map((v,i)=>`<tr><td>Câu ${i+1} (phần ${exam[i].part})</td><td>${v}%</td><td style="width:60%"><div class="bar" style="width:${v}%"></div></td></tr>`).join('')}</table>
   <h3>Bài làm từng học sinh (theo đề em đó nhìn thấy)</h3>${done.map(a=>`<details><summary>${esc(a.stt)}. ${esc(a.name)} (${esc(a.cls)}): ${vn(a.score)}</summary><table><tr><th>Câu em thấy</th><th>Câu đề gốc</th><th>Bài làm</th><th>Đáp án đúng</th><th>Điểm</th></tr>${paper(exam,a)}</table></details>`).join('')}`;
   $('#save').onclick=async()=>{const w=times('#o2','#c2');if(w){await api('window',{id,...w,review:$('#r2').checked});alert('Đã lưu cài đặt.')}};
   share(id,$('#sh'));
+  $('#del').onclick=async()=>{
+    if(!confirm(`Xóa đề "${title}" và ${atts.length} bài làm? Không hoàn tác được trên web. Nên tải file Excel trước.`))return;
+    $('#del').disabled=true;await api('remove',{id});alert('Đã xóa đề.');teacher()};
   $('#dl').onclick=()=>{const wb=XLSX.utils.book_new(),add=(name,d)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(d),name);
     add('Diem',[head,...rows]);
     add('Bai lam (de goc)',[[...head,...exam.map((q,i)=>'Câu '+(i+1))],['','Đáp án','','','',...exam.map(keyText)],...done.map((a,j)=>[...rows[j],...exam.map((q,i)=>given(q,a.detail[i].a))])]);
