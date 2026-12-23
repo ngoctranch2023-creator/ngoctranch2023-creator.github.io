@@ -98,8 +98,8 @@ async function parseDocx(file){
   const z=await JSZip.loadAsync(file), xml=async p=>new DOMParser().parseFromString(await z.file(p).async('string'),'text/xml');
   const doc=await xml('word/document.xml'), rel={};
   for(const r of (await xml('word/_rels/document.xml.rels')).getElementsByTagName('Relationship')) rel[r.getAttribute('Id')]=r.getAttribute('Target');
-  const paras=[];
-  for(const p of doc.getElementsByTagName('w:p')){
+  const html=a=>a.map(x=>x.v==='subscript'?`<sub>${x.h}</sub>`:x.v==='superscript'?`<sup>${x.h}</sup>`:x.h).join('').replace(/<\/(sub|sup)><\1>/g,'').trim();
+  const read=async p=>{
     const cs=[];
     for(const run of p.getElementsByTagName('w:r')){
       const get=t=>run.getElementsByTagName(t)[0], val=t=>get(t)?.getAttribute('w:val');
@@ -108,15 +108,24 @@ async function parseDocx(file){
       for(const n of run.children){
         if(n.tagName==='w:t') for(const c of n.textContent) cs.push({c,h:esc(c),...f});
         if(n.tagName==='w:tab'||n.tagName==='w:br') cs.push({c:' ',h:' '});
+        if(n.tagName==='w:object') cs.push({c:'￼',h:'⚠️[công thức]'});
         if(n.tagName==='w:sym') cs.push({c:'→',h:'→'});
         const blip=n.getElementsByTagName('a:blip')[0];
         if(blip){const path='word/'+rel[blip.getAttribute('r:embed')],ext=path.split('.').pop();
           cs.push({c:'￼',h:`<img src="data:image/${ext};base64,${await z.file(path).async('base64')}">`})}
       }
     }
-    if(cs.length) paras.push(cs);
+    return cs;
+  };
+  const paras=[];
+  for(const el of doc.getElementsByTagName('w:body')[0].children){
+    if(el.tagName==='w:p'){const cs=await read(el);if(cs.length)paras.push(cs)}
+    if(el.tagName==='w:tbl'){let h='<table>';
+      for(const tr of el.getElementsByTagName('w:tr')){h+='<tr>';
+        for(const tc of tr.getElementsByTagName('w:tc')){const t=[];for(const p of tc.getElementsByTagName('w:p'))t.push(html(await read(p)));h+=`<td>${t.join(' ')}</td>`}
+        h+='</tr>'}
+      paras.push([{c:'￼',h:h+'</table>'}]);}
   }
-  const html=a=>a.map(x=>x.v==='subscript'?`<sub>${x.h}</sub>`:x.v==='superscript'?`<sup>${x.h}</sup>`:x.h).join('').replace(/<\/(sub|sup)><\1>/g,'').trim();
   const qs=[];let part=0,q,m;
   for(const cs of paras){
     const s=cs.map(x=>x.c).join(''), t=s.trim();
@@ -124,7 +133,7 @@ async function parseDocx(file){
     if(!part)continue;
     if(m=s.match(/^\s*Câu\s*\d+\s*[.:]?/i)){q={part,q:html(cs.slice(m[0].length)),opts:[],marks:[],key:null};qs.push(q);continue}
     if(!q)continue;
-    if(part===3&&(m=t.match(/^(Đáp án|ĐA)\s*[:.]?\s*(.+)$/i))){q.key=m[2].trim();continue}
+    if(part===3&&(m=t.match(/^(?:Đáp án|ĐA|A\.)\s*[:.]?\s*(.+)$/i))){q.key=m[1].trim();continue}
     const marks=part<3?[...s.matchAll(part===1?/(^|\s)([A-D])\./g:/(^|\s)([a-d])\)/g)]:[];
     if(marks.length) marks.forEach((o,i)=>{const at=o.index+o[1].length;q.opts.push(html(cs.slice(at+2,marks[i+1]?.index??cs.length)));q.marks.push(!!cs[at].mark)});
     else q.q+='<br>'+html(cs);
