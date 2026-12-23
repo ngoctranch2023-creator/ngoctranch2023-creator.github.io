@@ -51,13 +51,14 @@ async function student(email){
   const r=await api('check');
   if(r.done) return finish(false,r.score);
   if(r.qs) return quiz(r,email);
-  app.innerHTML=`<h2>${esc(r.title)}</h2><p>Thời gian: ${r.minutes} phút. Mỗi tài khoản chỉ làm một lần.</p>
+  if(r.msg){app.textContent=r.msg;return}
+  app.innerHTML=`<h2>${esc(r.title)}</h2><p>Thời gian: ${r.minutes} phút. Mỗi tài khoản chỉ làm một lần.</p>${r.until?`<p>Đề đóng lúc ${r.until}. Đến giờ này bài sẽ tự nộp.</p>`:''}
   <label>Họ tên<input id="name"></label><label>Lớp<input id="cls"></label><label>Số thứ tự<input id="stt" inputmode="numeric"></label><label>Email<input value="${esc(email)}" disabled></label>
   <button id="go">Bắt đầu làm bài</button>`;
   $('#go').onclick=async()=>{
     const d={name:$('#name').value.trim(),cls:$('#cls').value.trim(),stt:$('#stt').value.trim()};
     if(!d.name||!d.cls||!d.stt) return alert('Em điền đủ thông tin nhé.');
-    $('#go').disabled=true;quiz(await api('start',d),email);
+    $('#go').disabled=true;const st=await api('start',d);if(st.msg){app.textContent=st.msg;return}quiz(st,email);
   };
 }
 function finish(late,score){clearInterval(timer);$('#time').hidden=true;app.innerHTML=`<div style="text-align:center"><h2>Đã nộp bài 🎅</h2><p>Điểm của em</p><p style="font-size:3rem;font-weight:700;color:var(--blue);margin:0">${vn(score)}/10</p>${late?'<p>Bài được ghi nhận nộp trễ.</p>':''}<p>Chúc em Giáng sinh an lành 🎄</p></div>`}
@@ -157,10 +158,17 @@ async function parseDocx(file){
 const keyText=q=>q.part===1?'ABCD'[q.key]:q.part===2?q.key.map(k=>k?'Đ':'S').join(' '):q.key;
 const given=(q,a)=>a==null||a===''?'—':q.part===1?'ABCD'[a]:q.part===2?a.map(k=>k==null?'—':k?'Đ':'S').join(' '):a;
 
+function paper(exam,a){
+  const count={1:0,2:0,3:0};
+  return a.order.map(([i,o])=>{const q=exam[i],v=a.detail[i].a,no=++count[q.part];
+    const show=x=>q.part!==1?esc(given(q,x)):x==null?'—':`${'ABCD'[o.indexOf(x)]}. ${q.opts[x]}`;
+    return `<tr><td>Phần ${'I'.repeat(q.part)}, câu ${no}</td><td>${i+1}</td><td>${show(v)}</td><td>${q.part===3?esc(q.key):show(q.key)}</td><td>${vn(a.detail[i].p)}</td></tr>`}).join('');
+}
 /* GIÁO VIÊN */
 async function teacher(){
   const {exams}=await api('list');
   app.innerHTML=`<h2>Tạo đề mới</h2><label>Tên đề<input id="title"></label><label>Thời gian (phút)<input id="min" type="number" value="50"></label>
+  <label>Mở đề từ (để trống nếu không giới hạn)<input id="open" type="datetime-local"></label><label>Đóng đề lúc<input id="close" type="datetime-local"></label>
   <label>Email được thi (dán danh sách lớp, để trống nếu ai cũng được)<textarea id="allow"></textarea></label>
   <label>File Word<input id="file" type="file" accept=".docx"></label><div id="pre"></div>
   <h2>Các đề đã tạo</h2>${exams.map(e=>`<button data-id="${esc(e.id)}">${esc(e.title)}</button>`).join('')}<div id="res"></div>`;
@@ -169,25 +177,29 @@ async function teacher(){
     const count=[1,2,3].map(p=>qs.filter(q=>q.part===p).length);
     pre.innerHTML=`<p>Đọc được: phần I ${count[0]} câu, phần II ${count[1]} câu, phần III ${count[2]} câu.</p>`+(bad.length||!qs.length?`<p>⚠️ Cần sửa file ở câu thứ: ${bad.join(', ')||'không đọc được câu nào'}</p>`:'')+
     `<details><summary>Xem lại đề và đáp án</summary>${qs.map((q,i)=>`<p><b>${i+1}.</b> ${q.q}<br>${q.opts.map((o,k)=>`${q.part===1?'ABCD'[k]:'abcd'[k]}) ${o}`).join('<br>')}<br><b>Đáp án: ${esc(keyText(q))}</b></p>`).join('')}</details>`+(bad.length||!qs.length?'':'<button id="make">Tạo bài online</button>');
-    if($('#make'))$('#make').onclick=async()=>{$('#make').disabled=true;const {id}=await api('create',{title:$('#title').value||'Bài kiểm tra',minutes:+$('#min').value||50,allowed:$('#allow').value,exam:qs});share(id,pre)};
+    if($('#make'))$('#make').onclick=async()=>{const w=times('#open','#close');if(!w)return;$('#make').disabled=true;const {id}=await api('create',{title:$('#title').value||'Bài kiểm tra',minutes:+$('#min').value||50,allowed:$('#allow').value,...w,exam:qs});share(id,pre)};
   };
   app.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{$('#res').textContent='Đang tải thống kê…';try{await results(b.dataset.id,b.textContent)}catch(e){$('#res').textContent='Lỗi khi mở thống kê: '+e.message}});
 }
+function times(a,b){const t=s=>$(s).value?new Date($(s).value).getTime():'',open=t(a),close=t(b);
+  if(open&&close&&close<=open){alert('Giờ đóng đề phải sau giờ mở đề.');return null}return {open,close}}
+const local=t=>t?new Date(t-new Date(t).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
 function share(id,el){const u=location.origin+location.pathname+'?de='+id;el.innerHTML=`<p><a href="${u}">${u}</a></p><div id="qr" style="background:#fff;padding:12px;width:220px"></div>`;new QRCode(el.querySelector('#qr'),{text:u,width:220,height:220})}
 async function results(id,title){
-  const {atts,exam}=await api('results',{id}), done=atts.filter(a=>a.submitted), sc=done.map(a=>+a.score), n=sc.length||1;
+  const {atts,exam,open,close}=await api('results',{id}), done=atts.filter(a=>a.submitted), sc=done.map(a=>+a.score), n=sc.length||1;
   const bins=Array.from({length:10},(_,i)=>sc.filter(s=>Math.min(9,Math.floor(s))===i).length);
   const rate=exam.map((q,i)=>Math.round(done.reduce((t,a)=>t+a.detail[i].p/(q.part===2?1:.25),0)/n*100));
   const head=['STT','Họ tên','Lớp','Email','Điểm'], rows=done.map(a=>[a.stt,a.name,a.cls,a.email,a.score]);
   const res=$('#res');
-  res.innerHTML=`<h2>${esc(title)}</h2><div id="sh"></div><p>Đã nộp ${done.length}/${atts.length}. Trung bình ${vn((sc.reduce((a,b)=>a+b,0)/n).toFixed(2))}, cao nhất ${vn(sc.length?Math.max(...sc):0)}, thấp nhất ${vn(sc.length?Math.min(...sc):0)}, từ 5 điểm trở lên ${Math.round(sc.filter(s=>s>=5).length/n*100)}%.</p>
+  res.innerHTML=`<h2>${esc(title)}</h2><div id="sh"></div><label>Mở đề từ<input id="o2" type="datetime-local" value="${local(open)}"></label><label>Đóng đề lúc<input id="c2" type="datetime-local" value="${local(close)}"></label><button id="save">Lưu thời gian</button><p>Đã nộp ${done.length}/${atts.length}. Trung bình ${vn((sc.reduce((a,b)=>a+b,0)/n).toFixed(2))}, cao nhất ${vn(sc.length?Math.max(...sc):0)}, thấp nhất ${vn(sc.length?Math.min(...sc):0)}, từ 5 điểm trở lên ${Math.round(sc.filter(s=>s>=5).length/n*100)}%.</p>
   <button id="dl">Tải file Excel</button><h3>Phổ điểm</h3><table>${bins.map((c,i)=>`<tr><td>${i}–${i+1}</td><td>${c}</td><td style="width:70%"><div class="bar" style="width:${c/n*100}%"></div></td></tr>`).join('')}</table>
   <h3>Mức độ đạt từng câu (theo thứ tự đề gốc)</h3><table>${rate.map((v,i)=>`<tr><td>Câu ${i+1} (phần ${exam[i].part})</td><td>${v}%</td><td style="width:60%"><div class="bar" style="width:${v}%"></div></td></tr>`).join('')}</table>
-  <h3>Bài làm từng học sinh</h3>${done.map(a=>`<details><summary>${esc(a.stt)}. ${esc(a.name)} (${esc(a.cls)}): ${vn(a.score)}</summary><table><tr><th>Câu</th><th>Bài làm</th><th>Đáp án</th><th>Điểm</th></tr>${exam.map((q,i)=>`<tr><td>${i+1}</td><td>${esc(given(q,a.detail[i].a))}</td><td>${esc(keyText(q))}</td><td>${vn(a.detail[i].p)}</td></tr>`).join('')}</table></details>`).join('')}`;
+  <h3>Bài làm từng học sinh (theo đề em đó nhìn thấy)</h3>${done.map(a=>`<details><summary>${esc(a.stt)}. ${esc(a.name)} (${esc(a.cls)}): ${vn(a.score)}</summary><table><tr><th>Câu em thấy</th><th>Câu đề gốc</th><th>Bài làm</th><th>Đáp án đúng</th><th>Điểm</th></tr>${paper(exam,a)}</table></details>`).join('')}`;
+  $('#save').onclick=async()=>{const w=times('#o2','#c2');if(w){await api('window',{id,...w});alert('Đã lưu thời gian.')}};
   share(id,$('#sh'));
   $('#dl').onclick=()=>{const wb=XLSX.utils.book_new(),add=(name,d)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(d),name);
     add('Diem',[head,...rows]);
-    add('Bai lam',[[...head,...exam.map((q,i)=>'Câu '+(i+1))],['','Đáp án','','','',...exam.map(keyText)],...done.map((a,j)=>[...rows[j],...exam.map((q,i)=>given(q,a.detail[i].a))])]);
+    add('Bai lam (de goc)',[[...head,...exam.map((q,i)=>'Câu '+(i+1))],['','Đáp án','','','',...exam.map(keyText)],...done.map((a,j)=>[...rows[j],...exam.map((q,i)=>given(q,a.detail[i].a))])]);
     add('Theo cau',[['Câu','Phần','% đạt'],...exam.map((q,i)=>[i+1,q.part,rate[i]])]);
     XLSX.writeFile(wb,'thong-ke-'+id+'.xlsx')};
 }
