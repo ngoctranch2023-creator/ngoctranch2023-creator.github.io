@@ -49,7 +49,7 @@ onload=()=>{google.accounts.id.initialize({client_id:CLIENT_ID,callback:async x=
 /* HỌC SINH */
 async function student(email){
   const r=await api('check');
-  if(r.done) return finish();
+  if(r.done) return finish(false,r.score);
   if(r.qs) return quiz(r,email);
   app.innerHTML=`<h2>${esc(r.title)}</h2><p>Thời gian: ${r.minutes} phút. Mỗi tài khoản chỉ làm một lần.</p>
   <label>Họ tên<input id="name"></label><label>Lớp<input id="cls"></label><label>Số thứ tự<input id="stt" inputmode="numeric"></label><label>Email<input value="${esc(email)}" disabled></label>
@@ -60,7 +60,7 @@ async function student(email){
     $('#go').disabled=true;quiz(await api('start',d),email);
   };
 }
-function finish(late){clearInterval(timer);$('#time').hidden=true;app.innerHTML=`<h2>Đã nộp bài 🎅</h2><p>Điểm sẽ được gửi về email của em${late?' (bài được ghi nhận nộp trễ)':''}. Nhớ kiểm tra cả mục Spam nhé!</p>`}
+function finish(late,score){clearInterval(timer);$('#time').hidden=true;app.innerHTML=`<div style="text-align:center"><h2>Đã nộp bài 🎅</h2><p>Điểm của em</p><p style="font-size:3rem;font-weight:700;color:var(--blue);margin:0">${vn(score)}/10</p>${late?'<p>Bài được ghi nhận nộp trễ.</p>':''}<p>Chúc em Giáng sinh an lành 🎄</p></div>`}
 function quiz(r,email){
   const key='bai-'+DE+email;let ans={};try{ans=JSON.parse(localStorage.getItem(key))||{}}catch(e){}
   const titles=['Phần I. Chọn một phương án','Phần II. Đúng hay sai','Phần III. Trả lời ngắn (dùng dấu phẩy cho số thập phân, ví dụ 2,5)'];
@@ -85,7 +85,7 @@ function quiz(r,email){
       if(q.part===1) out[q.n]=ans[k]===undefined?null:+ans[k];
       else if(q.part===2) out[q.n]=[0,1,2,3].map(j=>ans[k+'_'+j]===undefined?null:ans[k+'_'+j]==='1');
       else out[q.n]=ans[k]||''});
-    try{finish((await api('submit',{answers:out})).late)}catch(e){sent=false;alert('Chưa nộp được, hãy bấm Nộp bài lại.')}
+    try{const res=await api('submit',{answers:out});finish(res.late,res.score)}catch(e){sent=false;alert('Chưa nộp được, hãy bấm Nộp bài lại.')}
   };
   $('#send').onclick=()=>confirm('Em chắc chắn muốn nộp bài?')&&send();
   const end=Date.now()+r.left*1000,box=$('#time');box.hidden=false;
@@ -164,7 +164,7 @@ async function teacher(){
     `<details><summary>Xem lại đề và đáp án</summary>${qs.map((q,i)=>`<p><b>${i+1}.</b> ${q.q}<br>${q.opts.map((o,k)=>`${q.part===1?'ABCD'[k]:'abcd'[k]}) ${o}`).join('<br>')}<br><b>Đáp án: ${esc(keyText(q))}</b></p>`).join('')}</details>`+(bad.length||!qs.length?'':'<button id="make">Tạo bài online</button>');
     if($('#make'))$('#make').onclick=async()=>{$('#make').disabled=true;const {id}=await api('create',{title:$('#title').value||'Bài kiểm tra',minutes:+$('#min').value||50,allowed:$('#allow').value,exam:qs});share(id,pre)};
   };
-  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>results(b.dataset.id,b.textContent));
+  app.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{$('#res').textContent='Đang tải thống kê…';try{await results(b.dataset.id,b.textContent)}catch(e){$('#res').textContent='Lỗi khi mở thống kê: '+e.message}});
 }
 function share(id,el){const u=location.origin+location.pathname+'?de='+id;el.innerHTML=`<p><a href="${u}">${u}</a></p><div id="qr" style="background:#fff;padding:12px;width:220px"></div>`;new QRCode(el.querySelector('#qr'),{text:u,width:220,height:220})}
 async function results(id,title){
