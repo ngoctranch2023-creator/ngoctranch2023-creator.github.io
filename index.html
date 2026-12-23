@@ -87,7 +87,14 @@ function quiz(r,email){
       else out[q.n]=ans[k]||''});
     try{const res=await api('submit',{answers:out});finish(res.late,res.score)}catch(e){sent=false;alert('Chưa nộp được, hãy bấm Nộp bài lại.')}
   };
-  $('#send').onclick=()=>confirm('Em chắc chắn muốn nộp bài?')&&send();
+  $('#send').onclick=()=>{
+    const miss={1:[],2:[],3:[]},count={1:0,2:0,3:0};
+    r.qs.forEach(q=>{const k='q'+q.n,no=++count[q.part];
+      const empty=q.part===2?[0,1,2,3].some(j=>ans[k+'_'+j]===undefined):!String(ans[k]??'').trim();
+      if(empty)miss[q.part].push(no)});
+    const list=[1,2,3].filter(p=>miss[p].length).map(p=>`Phần ${'I'.repeat(p)}: câu ${miss[p].join(', ')}`).join('\n');
+    if(confirm(list?`⚠️ Em chưa làm xong:\n${list}\n\nVẫn nộp bài?`:'Em chắc chắn muốn nộp bài?'))send();
+  };
   const end=Date.now()+r.left*1000,box=$('#time');box.hidden=false;
   const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));box.textContent=`⏰ ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;if(!s){clearInterval(timer);send()}};
   timer=setInterval(tick,1000);tick();
